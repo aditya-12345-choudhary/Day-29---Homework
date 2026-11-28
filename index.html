@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>School Event Data Viewer</title>
+  <style>
+    /* 1. COLOUR VARIABLES - change them here and the whole page updates */
+    :root {
+      --bg: #eef3f9; --card: #ffffff; --text: #1d2b3a; --muted: #5a6b7d;
+      --accent: #1f6fd1; --accent-soft: #e3effc; --border: #d3deea;
+      --upcoming: #1b7f3b; --today: #c25e00; --past: #6b7785; --error: #b42318;
+    }
+    /* Dark mode colours (used when the device is in dark mode) */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101a26; --card: #182536; --text: #e8eef5; --muted: #9db0c4;
+        --accent: #6aa9f5; --accent-soft: #1f3550; --border: #2b3d52;
+        --upcoming: #5fd38a; --today: #ffb25c; --past: #9aa7b5; --error: #ff8a80;
+      }
+    }
+    /* 2. BASIC PAGE STYLES */
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 28px 16px; line-height: 1.5;
+      background: var(--bg); color: var(--text);
+      font-family: "Trebuchet MS", "Segoe UI", Arial, sans-serif;
+    }
+    main { max-width: 1000px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 2rem; }
+    h2 { margin: 0 0 10px; font-size: 1.15rem; }
+    .subtitle { margin: 0 0 22px; color: var(--muted); }
+    /* 3. BUTTONS AND FORM CONTROLS */
+    button, select, input { font-family: inherit; font-size: 1rem; }
+    button {
+      background: var(--accent); color: #ffffff; border: none;
+      border-radius: 8px; padding: 11px 20px; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent); outline-offset: 2px;
+    }
+    button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    button.secondary.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    select, input[type="text"] {
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px;
+    }
+    /* 4. MESSAGE BOXES (loading and error) */
+    .message { margin-top: 18px; padding: 12px 16px; border-radius: 6px; display: none; }
+    .message.loading { background: var(--accent-soft); border-left: 4px solid var(--accent); }
+    .message.error { background: var(--card); border-left: 4px solid var(--error); color: var(--error); }
+    /* 5. PANELS (white boxes for the steps and the JSON text) */
+    .panel {
+      margin-top: 18px; padding: 16px 20px; display: none;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .panel ol { margin: 0; padding-left: 22px; color: var(--muted); }
+    .panel li { margin-bottom: 4px; }
+    pre {
+      margin: 10px 0 0; max-height: 240px; overflow: auto;
+      white-space: pre-wrap; word-break: break-word;
+      font-family: Consolas, monospace; font-size: 0.85rem; color: var(--muted);
+    }
+    /* 6. SUMMARY NUMBERS */
+    .summary {
+      margin-top: 18px; display: none; gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    }
+    .summary div {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px; text-align: center;
+    }
+    .summary strong { display: block; font-size: 1.6rem; }
+    .summary span { color: var(--muted); font-size: 0.9rem; }
+    /* 7. TOOLBAR (filter buttons, search box, sort menu) */
+    .toolbar { margin-top: 18px; display: none; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .toolbar .group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .toolbar .spacer { flex: 1; }
+    /* 8. EVENT CARDS */
+    #eventList {
+      margin-top: 16px; display: none; gap: 16px;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    }
+    .event {
+      background: var(--card); border: 1px solid var(--border);
+      border-left-width: 6px; border-radius: 10px; padding: 16px;
+    }
+    .event.upcoming { border-left-color: var(--upcoming); }
+    .event.today { border-left-color: var(--today); }
+    .event.past { border-left-color: var(--past); }
+    .event h3 { margin: 8px 0 6px; font-size: 1.1rem; }
+    .event .description { margin: 0 0 10px; color: var(--muted); font-size: 0.92rem; }
+    .event dl { margin: 0; display: grid; grid-template-columns: 95px 1fr; gap: 4px 10px; font-size: 0.9rem; }
+    .event dt { color: var(--muted); font-weight: bold; }
+    .event dd { margin: 0; }
+    .badge {
+      display: inline-block; margin-right: 6px; padding: 2px 10px;
+      font-size: 0.78rem; font-weight: bold;
+      border-radius: 20px; border: 1.5px solid currentColor;
+    }
+    .badge.upcoming { color: var(--upcoming); }
+    .badge.today { color: var(--today); }
+    .badge.past { color: var(--past); }
+    .badge.category { color: var(--accent); }
+    .note { margin: 12px 0 0; font-weight: bold; font-size: 0.92rem; }
+    .note.upcoming { color: var(--upcoming); }
+    .note.today { color: var(--today); }
+    .note.past { color: var(--past); }
+    .empty { color: var(--muted); padding: 20px 0; }
+    footer { margin-top: 30px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <!-- HEADER -->
+    <header>
+      <h1>School Event Data Viewer</h1>
+      <p class="subtitle">
+        Simulates loading school event data from a server, converts it to JSON text,
+        parses it back into a JavaScript object and shows the details.
+      </p>
+    </header>
+    <!-- Button that starts everything -->
+    <button id="loadBtn">Load event data</button>
+    <!-- Loading and error messages -->
+    <div id="loadingMessage" class="message loading" role="status">Loading event data...</div>
+    <div id="errorMessage" class="message error" role="alert"></div>
+    <!-- Step-by-step log of what the program did -->
+    <section class="panel" id="stepsPanel">
+      <h2>What happened (step by step)</h2>
+      <ol id="stepsList"></ol>
+    </section>
+    <!-- JSON text panel with a show/hide button -->
+    <section class="panel" id="jsonPanel">
+      <h2>Event data as JSON text</h2>
+      <button class="secondary" id="toggleJsonBtn">Hide JSON</button>
+      <pre id="jsonText"></pre>
+    </section>
+    <!-- Summary numbers -->
+    <section class="summary" id="summary">
+      <div><strong id="countTotal">0</strong><span>Total events</span></div>
+      <div><strong id="countUpcoming">0</strong><span>Upcoming</span></div>
+      <div><strong id="countToday">0</strong><span>Today</span></div>
+      <div><strong id="countPast">0</strong><span>Past</span></div>
+    </section>
+    <!-- Filters, search and sorting -->
+    <section class="toolbar" id="toolbar">
+      <div class="group" id="filterButtons">
+        <button class="secondary active" data-filter="all">All</button>
+        <button class="secondary" data-filter="upcoming">Upcoming</button>
+        <button class="secondary" data-filter="today">Today</button>
+        <button class="secondary" data-filter="past">Past</button>
+      </div>
+      <div class="spacer"></div>
+      <input type="text" id="searchBox" placeholder="Search by name or venue" aria-label="Search events">
+      <select id="sortSelect" aria-label="Sort events">
+        <option value="date-asc">Date: oldest first</option>
+        <option value="date-desc">Date: newest first</option>
+        <option value="name">Name: A to Z</option>
+        <option value="participants">Most participants</option>
+      </select>
+    </section>
+    <!-- Event cards are placed here by JavaScript -->
+    <div id="eventList"></div>
+    <footer>School Event Data Viewer &bull; HTML, CSS and JavaScript only</footer>
+  </main>
+<script>
+    // 1. HELPER: today's date as text in the form YYYY-MM-DD
+    function getTodayString() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+      const day = String(now.getDate()).padStart(2, "0");
+      return year + "-" + month + "-" + day;
+    }
+    // 2. THE EVENT DATA
+    // This array of objects pretends to be the data stored on a school server.
+    // Every event has the same fields.
+    const schoolEvents = [
+      {
+        id: 1, name: "Independence Day Celebration", category: "National", date: "2026-08-15", time: "8:00 AM",
+        venue: "National High School, Basavanagudi, Bengaluru",
+        organizer: "NCC and Scouts Team", chiefGuest: "Local Ward Councillor", participants: 450,
+        description: "Flag hoisting, march past and patriotic songs by students."
+      },
+      {
+        id: 2, name: "Teachers' Day Celebration", category: "Cultural", date: "2026-09-05", time: "10:30 AM",
+        venue: "Mount Carmel School, Vasanth Nagar, Bengaluru",
+        organizer: "Student Council", chiefGuest: "Retired Principal", participants: 220,
+        description: "Students honour their teachers with songs, skits and gifts."
+      },
+      {
+        id: 3, name: "Diwali Cultural Fest", category: "Cultural", date: "2026-11-08", time: "5:00 PM",
+        venue: "Ravindra Kalakshetra, JC Road, Bengaluru",
+        organizer: "Cultural Committee", chiefGuest: "Folk Artist", participants: 300,
+        description: "Diya lighting, rangoli contest and a dance performance."
+      },
+      {
+        id: 4, name: "Children's Day Fun Fair", category: "Fun", date: "2026-11-14", time: "11:00 AM",
+        venue: "Cubbon Park, Bengaluru",
+        organizer: "Primary Wing Teachers", chiefGuest: "Child Psychologist", participants: 340,
+        description: "Games, food stalls and storytelling for the primary classes."
+      },
+      {
+        id: 5, name: "Annual Sports Day", category: "Sports",
+        date: getTodayString(), time: "9:00 AM", // always today, so "Today" can be seen
+        venue: "Sree Kanteerava Stadium, Bengaluru",
+        organizer: "Sports Department", chiefGuest: "State Level Athlete", participants: 380,
+        description: "Track races, relay, long jump and a house-wise march past."
+      },
+      {
+        id: 6, name: "Annual Day Function", category: "Cultural", date: "2026-12-12", time: "4:30 PM",
+        venue: "Town Hall, JC Road, Bengaluru",
+        organizer: "Cultural Committee", chiefGuest: "Education Officer", participants: 600,
+        description: "Prize distribution, drama and dance performances by students."
+      },
+      {
+        id: 7, name: "Christmas Carnival", category: "Fun", date: "2026-12-25", time: "3:00 PM",
+        venue: "Bishop Cotton Boys' School, Residency Road, Bengaluru",
+        organizer: "Student Council", chiefGuest: "School Alumni", participants: 250,
+        description: "Carol singing, a decorated tree and game stalls."
+      },
+      {
+        id: 8, name: "Pongal Harvest Festival", category: "Cultural", date: "2027-01-14", time: "10:00 AM",
+        venue: "Ulsoor Lake Community Hall, Bengaluru",
+        organizer: "Tamil Literary Club", chiefGuest: "Farmers' Association Member", participants: 280,
+        description: "Pongal cooking, kolam drawing and folk music."
+      },
+      {
+        id: 9, name: "Republic Day Parade", category: "National", date: "2027-01-26", time: "7:30 AM",
+        venue: "Manekshaw Parade Ground, Bengaluru",
+        organizer: "NCC and Scouts Team", chiefGuest: "Army Officer", participants: 500,
+        description: "March past by school contingents with a flag salute."
+      },
+      {
+        id: 10, name: "Holi Colour Festival", category: "Fun", date: "2027-03-22", time: "10:00 AM",
+        venue: "Palace Grounds, Bengaluru",
+        organizer: "Art and Culture Club", chiefGuest: "Local Artist", participants: 420,
+        description: "Safe, natural colours, music and a dance floor."
+      }
+    ];
+    // 3. GRAB THE PAGE ELEMENTS WE NEED
+    const loadBtn = document.getElementById("loadBtn");
+    const loadingMessage = document.getElementById("loadingMessage");
+    const errorMessage = document.getElementById("errorMessage");
+    const stepsPanel = document.getElementById("stepsPanel");
+    const stepsList = document.getElementById("stepsList");
+    const jsonPanel = document.getElementById("jsonPanel");
+    const jsonText = document.getElementById("jsonText");
+    const toggleJsonBtn = document.getElementById("toggleJsonBtn");
+    const summary = document.getElementById("summary");
+    const toolbar = document.getElementById("toolbar");
+    const filterButtons = document.getElementById("filterButtons");
+    const searchBox = document.getElementById("searchBox");
+    const sortSelect = document.getElementById("sortSelect");
+    const eventList = document.getElementById("eventList");
+    // 4. VARIABLES THAT REMEMBER THE CURRENT SETTINGS
+    let loadedEvents = [];      // the events after JSON.parse()
+    let currentFilter = "all";  // all, upcoming, today or past
+    // 5. SIMULATE A SERVER REQUEST (ASYNCHRONOUS)
+    // A Promise is used because real servers take time to reply.
+    // setTimeout waits 2 seconds before the data "arrives".
+    // The data is sent as JSON TEXT, just like a real server does.
+    function fetchEventData() {
+      return new Promise(function (resolve, reject) {
+        setTimeout(function () {
+          try {
+            const jsonString = JSON.stringify(schoolEvents); // object to text
+            resolve(jsonString);
+          } catch (error) {
+            reject(error);
+          }
+        }, 2000);
+      });
+    }
+    // 6. DATE HELPER FUNCTIONS
+    // Decide if an event is upcoming, today or past
+    function getStatus(dateString) {
+      const today = getTodayString();
+      if (dateString === today) { return "today"; }
+      if (dateString > today) { return "upcoming"; }
+      return "past";
+    }
+    // Turn "2026-12-25" into "Fri, 25 December 2026"
+    function formatDate(dateString) {
+      const parts = dateString.split("-").map(Number);
+      const date = new Date(parts[0], parts[1] - 1, parts[2]);
+      return date.toLocaleDateString("en-IN", {
+        weekday: "short", day: "numeric", month: "long", year: "numeric"
+      });
+    }
+    // Number of days between today and the event date
+    function daysFromToday(dateString) {
+      const parts = dateString.split("-").map(Number);
+      const eventDay = new Date(parts[0], parts[1] - 1, parts[2]);
+      const now = new Date();
+      const todayDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.round((eventDay - todayDay) / 86400000);
+    }
+    // Message shown at the bottom of each card
+    function getStatusNote(status, dateString) {
+      const days = Math.abs(daysFromToday(dateString));
+      const word = days === 1 ? "day" : "days";
+      if (status === "today") { return "Happening today!"; }
+      if (status === "upcoming") { return "Starts in " + days + " " + word; }
+      return "Ended " + days + " " + word + " ago";
+    }
+    // 7. STEP LOG: adds a line to the "What happened" list
+    function addStep(text) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      stepsList.appendChild(item);
+    }
+    // 8. BUILD ONE EVENT CARD
+    function createCard(event) {
+      const status = getStatus(event.date);
+      const card = document.createElement("article");
+      card.className = "event " + status;
+      // Badges: status and category
+      const statusBadge = document.createElement("span");
+      statusBadge.className = "badge " + status;
+      statusBadge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+      const categoryBadge = document.createElement("span");
+      categoryBadge.className = "badge category";
+      categoryBadge.textContent = event.category;
+
+      // Title and short description
+      const title = document.createElement("h3");
+      title.textContent = event.name;
+      const description = document.createElement("p");
+      description.className = "description";
+      description.textContent = event.description;
+
+      // Details list (label and value pairs)
+      const details = document.createElement("dl");
+      const rows = [
+        ["Date", formatDate(event.date)],
+        ["Time", event.time],
+        ["Venue", event.venue],
+        ["Organizer", event.organizer],
+        ["Chief guest", event.chiefGuest],
+        ["Participants", event.participants]
+      ];
+      rows.forEach(function (row) {
+        const dt = document.createElement("dt");
+        dt.textContent = row[0];
+        const dd = document.createElement("dd");
+        dd.textContent = row[1];
+        details.appendChild(dt);
+        details.appendChild(dd);
+      });
+
+      // Status note at the bottom
+      const note = document.createElement("p");
+      note.className = "note " + status;
+      note.textContent = getStatusNote(status, event.date);
+      card.append(statusBadge, categoryBadge, title, description, details, note);
+      return card;
+    }
+
+    // 9. SHOW THE EVENTS ON THE PAGE
+    // Applies the filter, the search text and the sorting,
+    // then draws a card for every event that is left.
+    function showEvents() {
+      const searchText = searchBox.value.trim().toLowerCase();
+
+      // Step 1: filter by status and search text
+      const list = loadedEvents.filter(function (event) {
+        const matchesFilter = currentFilter === "all" || getStatus(event.date) === currentFilter;
+        const matchesSearch =
+          event.name.toLowerCase().includes(searchText) ||
+          event.venue.toLowerCase().includes(searchText);
+        return matchesFilter && matchesSearch;
+      });
+
+      // Step 2: sort the list
+      const sortType = sortSelect.value;
+      list.sort(function (a, b) {
+        if (sortType === "date-asc") { return a.date.localeCompare(b.date); }
+        if (sortType === "date-desc") { return b.date.localeCompare(a.date); }
+        if (sortType === "name") { return a.name.localeCompare(b.name); }
+        return b.participants - a.participants; // most participants first
+      });
+
+      // Step 3: draw the cards
+      eventList.innerHTML = "";
+      if (list.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "No events match your filter or search.";
+        eventList.appendChild(empty);
+        return;
+      }
+      list.forEach(function (event) {
+        eventList.appendChild(createCard(event));
+      });
+    }
+
+    // 10. UPDATE THE SUMMARY NUMBERS
+    function updateSummary() {
+      let upcoming = 0;
+      let today = 0;
+      let past = 0;
+      loadedEvents.forEach(function (event) {
+        const status = getStatus(event.date);
+        if (status === "upcoming") { upcoming++; }
+        if (status === "today") { today++; }
+        if (status === "past") { past++; }
+      });
+      document.getElementById("countTotal").textContent = loadedEvents.length;
+      document.getElementById("countUpcoming").textContent = upcoming;
+      document.getElementById("countToday").textContent = today;
+      document.getElementById("countPast").textContent = past;
+    }
+
+    // 11. MAIN FUNCTION: LOAD, CONVERT, PARSE AND DISPLAY
+    // async/await lets us wait for the "server" without freezing the page.
+    async function loadEvents() {
+      // Reset the page and disable the button while loading
+      loadBtn.disabled = true;
+      errorMessage.style.display = "none";
+      stepsPanel.style.display = "none";
+      jsonPanel.style.display = "none";
+      summary.style.display = "none";
+      toolbar.style.display = "none";
+      eventList.style.display = "none";
+      stepsList.innerHTML = "";
+
+      // Show the loading message
+      loadingMessage.style.display = "block";
+      addStep("Loading message shown. Waiting for the server...");
+      try {
+        // Wait for the JSON text from the "server"
+        const jsonString = await fetchEventData();
+        addStep("Server replied with JSON text (" + jsonString.length + " characters).");
+
+        // Convert the JSON text back into a JavaScript array of objects
+        loadedEvents = JSON.parse(jsonString);
+        addStep("JSON.parse() converted the text into " + loadedEvents.length + " event objects.");
+
+        // Hide the loading message and show the results
+        loadingMessage.style.display = "none";
+        jsonText.textContent = jsonString;
+        jsonText.style.display = "block";
+        toggleJsonBtn.textContent = "Hide JSON";
+        updateSummary();
+        addStep("Summary numbers calculated from each event's date.");
+        showEvents();
+        addStep("Event cards displayed on the page.");
+        stepsPanel.style.display = "block";
+        jsonPanel.style.display = "block";
+        summary.style.display = "grid";
+        toolbar.style.display = "flex";
+        eventList.style.display = "grid";
+      } catch (error) {
+        // If anything goes wrong, show an error message
+        loadingMessage.style.display = "none";
+        errorMessage.textContent = "Could not load event data. Please try again. (" + error.message + ")";
+        errorMessage.style.display = "block";
+      } finally {
+        // Runs whether it worked or not
+        loadBtn.disabled = false;
+        loadBtn.textContent = "Reload event data";
+      }
+    }
+
+    // 12. EVENT LISTENERS (what happens when the user clicks)
+
+    // Load button
+    loadBtn.addEventListener("click", loadEvents);
+
+    // Show or hide the JSON text
+    toggleJsonBtn.addEventListener("click", function () {
+      const isHidden = jsonText.style.display === "none";
+      jsonText.style.display = isHidden ? "block" : "none";
+      toggleJsonBtn.textContent = isHidden ? "Hide JSON" : "Show JSON";
+    });
+
+    // Filter buttons (All, Upcoming, Today, Past)
+    filterButtons.addEventListener("click", function (event) {
+      const button = event.target.closest("button");
+      if (!button) { return; }
+      filterButtons.querySelectorAll("button").forEach(function (b) {
+        b.classList.remove("active");
+      });
+      button.classList.add("active");
+      currentFilter = button.dataset.filter;
+      showEvents();
+    });
+
+    // Search box and sort menu
+    searchBox.addEventListener("input", showEvents);
+    sortSelect.addEventListener("change", showEvents);
+  </script>
+</body>
+</html>
